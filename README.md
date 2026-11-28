@@ -1,326 +1,117 @@
-# QuickPizza
+# Monitoramento e Observabilidade — QuickPizza (DevOps Tools)
 
-![QuickPizza screenshot](./docs/images/quickpizza-screenshot.png)
+Projeto prático desenvolvido para a disciplina de **DevOps Tools (UVV)**, focado na conteinerização, monitoramento de métricas, verificação de disponibilidade, alertas automatizados e testes de carga utilizando a aplicação open-source **QuickPizza** (`grafana/quickpizza`).
 
-- [What is QuickPizza? 🍕🍕🍕](#what-is-quickpizza-)
-- [Requirements](#requirements)
-- [Use k6 to test QuickPizza](#use-k6-to-test-quickpizza)
-- [Run locally with Docker](#run-locally-with-docker)
-- [Run and observe locally with Grafana OSS 🐳📊](#run-and-observe-locally-with-grafana-oss-)
-- [QuickPizza deployment modes: Monolithic vs Microservices](#quickpizza-deployment-modes-monolithic-vs-microservices)
-- [Run locally and observe with Grafana Cloud ☁📊](#run-locally-and-observe-with-grafana-cloud-)
-  - [Enable Grafana Cloud Observability solutions](#enable-grafana-cloud-observability-solutions)
+---
 
-## What is QuickPizza? 🍕🍕🍕
+## 1. Arquitetura da Solução
 
-**QuickPizza** is a simple web application, used for demonstrations and workshops, that generates new and exciting pizza combinations!
+A infraestrutura é orquestrada via **Docker Compose** em uma rede bridge dedicada (`quickpizza-net`), com volumes persistentes e política de reinicialização `unless-stopped`.
 
-It helps you learn app instrumentation and observability with the Grafana stack, and k6 testing from basics to advanced.
+| Serviço | Container | Porta Host | Função |
+| :--- | :--- | :--- | :--- |
+| **QuickPizza** | `quickpizza-app` | `3333` | Aplicação web principal (Backend em Go + Frontend). Limitada a **1.0 CPU** e **2 GB de RAM**. |
+| **PostgreSQL** | `quickpizza-db` | Interna (`5432`) | Banco de dados relacional para persistência das pizzas geradas. |
+| **Prometheus** | `quickpizza-prometheus` | `9090` | Coleta periódica (*scrape* a cada `5s`) das métricas expostas em `/metrics`. |
+| **Grafana** | `quickpizza-grafana` | `3000` | Visualização das métricas em dashboard customizado em tempo real. |
+| **Uptime Kuma** | `quickpizza-uptime-kuma` | `3001` | Monitoramento HTTP da disponibilidade da aplicação e disparo de alertas para o Discord. |
 
-You can run QuickPizza locally or deploy it to your own infrastructure. For demo purposes, QuickPizza is also publicly available at:
-1. [quickpizza.grafana.fun](https://quickpizza.grafana.fun/) — Experience this demo instrumented in Grafana Play. Explore [Application Observability](https://play.grafana.org/a/grafana-app-observability-app/services?instrumentedFilter=all&sortFilterId=serviceName&var-prometheus=grafanacloud-prom&from=now-30m&to=now&timezone=utc&var-environmentValue=production&var-filterBy=serviceNamespace%7C%3D%7Cquickpizza), [Database Observability](https://play.grafana.org/a/grafana-dbo11y-app/overview?waitEvents=durationOfEvents&var-filters=namespace%7C%3D%7Cquickpizza), [Frontend Observability](https://play.grafana.org/a/grafana-kowalski-app/apps/2410), [Kubernetes Monitoring](https://play.grafana.org/a/grafana-k8s-app/home?from=now-1h&to=now&refresh=1m&var-cluster=%24__all&var-namespace=quickpizza), [SRE Demo Dashboard](https://play.grafana.org/d/d2e206e1-f72b-448c-83d8-657831c2ea6d/overview), and more insights in Grafana Play.
-2. [quickpizza.grafana.com](https://quickpizza.grafana.com/) — Use this environment to run small-scale performance tests like the ones in the [k6 folder](./k6/).
+---
 
+## 2. Pré-requisitos
 
-## Requirements
+* [Docker](https://docker.com) instalado e em execução.
+* [Docker Compose](https://docker.com) (v2+).
+* [Apache JMeter](https://apache.org) (apenas para execução local dos testes de carga).
 
-The requirements for QuickPizza depend on your intended use—whether you want to run k6 tests for performance testing, or enable observability with a local or Grafana Cloud observability stack.
+---
 
-- [Grafana k6](https://grafana.com/docs/k6/latest/set-up/install-k6/) (v1.0.0 or higher) to run the k6 tests used in this project to test QuickPizza.
-- [Docker](https://docs.docker.com/get-docker/) to run QuickPizza [locally](#run-locally-with-docker).
-- [Docker Compose](https://docs.docker.com/get-docker/) to run and instrument QuickPizza, storing metrics, logs, traces, and profiling data using the Grafana Observability stack. You can either [store this data locally](#run-and-observe-locally-with-grafana-oss-) or send it to [Grafana Cloud](#run-locally-and-observe-with-grafana-cloud-️).
+## 3. Como Executar o Ambiente
 
+1. **Clone o repositório:**
+   ```bash
+   git clone <URL_DO_SEU_REPOSITORIO>
+   cd quickpizza
+   ```
 
-## Use k6 to test QuickPizza
+2. **Configure as variáveis de ambiente:**
+   Crie o arquivo `.env` na raiz do projeto a partir do modelo `.env.example` (por segurança, credenciais reais não são versionadas no Git):
+   ```bash
+   cp .env.example .env
+   ```
 
-All tests live in the `k6` folder. Within this folder, you will find the following folders:
+3. **Construa a imagem e suba todos os containers:**
+   ```bash
+   docker compose up -d --build
+   ```
 
-- [foundations](k6/foundations/) - covers the basic functionalities of k6.
-- [browser](k6/browser/) - covers the [k6 browser module](https://grafana.com/docs/k6/latest/using-k6-browser/) for browser and web performance testing.
-- [extensions](k6/extensions/) - covers basic tests using [k6 extensions](https://grafana.com/docs/k6/latest/extensions/).
+4. **Acesse os serviços no navegador:**
+   * **Aplicação QuickPizza:** `http://localhost:3333`
+   * **Prometheus:** `http://localhost:9090`
+   * **Grafana:** `http://localhost:3000` (credenciais definidas no `.env`)
+   * **Uptime Kuma:** `http://localhost:3001`
 
-To run tests on the `foundations` folder, you can use the following commands:
+---
 
-```bash
-cd k6/foundations
-k6 run 01.basic.js
-```
+## 4. Consultas PromQL Utilizadas no Grafana
 
-If QuickPizza is publicly available , then pass the hostname and port through the `BASE_URL` environment variable as follows:
+O dashboard customizado no Grafana atualiza a cada **5 segundos** e utiliza as seguintes consultas diretamente do endpoint `/metrics` da aplicação:
 
-```bash
-k6 run -e BASE_URL=https://quickpizza.grafana.com 01.basic.js
-```
-
-<details>
-  <summary>Using k6 extensions</summary>
-  If the test uses an extension, you need to build a k6 binary that includes the required extension/s. For detailed instructions, refer to k6 docs:
-
-  - [Build a k6 binary using Go](https://grafana.com/docs/k6/latest/extensions/build-k6-binary-using-go/)
-  - [Build a k6 binary using Docker](https://grafana.com/docs/k6/latest/extensions/build-k6-binary-using-docker/)
-
-  ```bash
-  cd k6/extensions
-
-  xk6 build --with xk6-internal=../internal
+* **Consumo de CPU (%):**
+  ```promql
+  rate(process_cpu_seconds_total{job="quickpizza"}[1m]) * 100
   ```
+  *Calcula a taxa média de consumo de CPU por segundo do processo da aplicação na janela de 1 minuto, convertida para porcentagem.*
 
-  To run the test that uses the `k6/x/internal` module, use  previously created k6 binary in the `k6/extensions` folder:
-
-  ```bash
-  ./k6 run 01.basic-internal.js
+* **Consumo de Memória RAM (Bytes/MiB):**
+  ```promql
+  process_resident_memory_bytes{job="quickpizza"}
   ```
-</details>
+  *Exibe a memória física residente (RSS) alocada pelo container da aplicação em tempo real.*
 
-<details>
-  <summary>Send k6 test results to Prometheus</summary>
-
-  You can also send k6 metrics to either a local Prometheus instance or Grafana Cloud Prometheus, and visualize the test results in Grafana.
-
-  ```bash
-  ./k6 run -o experimental-prometheus-rw 01.basic-internal.js
+* **Status da Aplicação (`Online` / `Offline`):**
+  ```promql
+  up{job="quickpizza"}
   ```
+  *Retorna `1` quando o Prometheus consegue coletar métricas da aplicação (mapeado visualmente para **Online** em verde) e `0` quando o serviço está indisponível (**Offline** em vermelho).*
 
-  The sections below explain how to observe QuickPizza using either a local Grafana Observability stack or Grafana Cloud.
-
-  For detailed instructions, see [Send k6 Test Results to Prometheus](./docs/send-k6-test-results.md)
-
-</details>
-
-<details>
-  <summary>Using k6 Docker image</summary>
-  
-  If you want to use the [k6 Docker image](https://hub.docker.com/r/grafana/k6) to run k6, you need to run the QuickPizza and k6 containers within the same network.
-
-  First, create a Docker network. Then, run QuickPizza, assigning a hostname and connecting to the created network.
-
-  ```bash
-  docker network create quickpizza_network
-  docker run --network=quickpizza_network --hostname=quickpizza --rm -it -p 3333:3333  ghcr.io/grafana/quickpizza-local:latest
+* **Tráfego de Requisições HTTP (req/s):**
+  ```promql
+  sum(rate(quickpizza_server_http_requests_total{job="quickpizza"}[1m]))
   ```
+  *Mede a vazão de requisições HTTP recebidas pelo servidor da aplicação por segundo.*
 
-  Next, you can use the k6 Docker image to execute the k6 test. Run the k6 Docker container within the same network (`quickpizza_network`) and pass the `BASE_URL` environment variable with the value of the QuickPizza container's hostname as follows:
+---
 
-  ```bash
-  docker run -i --network=quickpizza_network -e BASE_URL=http://quickpizza:3333 grafana/k6 run  - <01.basic.js
-  ```
-</details>
+## 5. Cenários de Teste e Análise dos Resultados
 
+### Cenário 1 — Indisponibilidade
+* **Procedimento:** O container da aplicação foi interrompido manualmente via `docker compose stop quickpizza`.
+* **Comportamento Observado:** Dentro do intervalo de verificação configurado (`20s`), o **Uptime Kuma** identificou falha de conexão (`connect EHOSTUNREACH`), alterou o estado do monitor para **Desligado** e disparou automaticamente a notificação de queda via Webhook para o canal do **Discord**. No **Grafana**, o indicador de status mudou para **Offline**.
 
-## Run locally with Docker
+---
 
-To run the app locally with Docker, run the command:
+### Cenário 2 — Recuperação
+* **Procedimento:** O container da aplicação foi religado via `docker compose start quickpizza`.
+* **Comportamento Observado:** O **Uptime Kuma** detectou o retorno da resposta HTTP `200 OK` (tempo de resposta de `5 ms`), restabeleceu o status para **Ligado** no histórico e enviou o alerta de recuperação para o **Discord**. No **Grafana**, o indicador retornou para **Online**.
 
-```bash
-docker run --rm -it -p 3333:3333  ghcr.io/grafana/quickpizza-local:latest
-```
+---
 
-or build image from the repo:
+### Cenário 3 — Teste de Carga com Apache JMeter
+* **Configuração do Plano de Teste (`Summary Report.jmx`):**
+  * **Número de Threads (Usuários Virtuais):** `150`
+  * **Ramp-up Period:** `5` segundos
+  * **Loop Count:** `10` iterações por usuário (totalizando **1.500 requisições** para `http://localhost:3333/`).
 
-```bash
-docker run --rm -it -p 3333:3333 $(docker build -q .)
-```
+* **Resultados Obtidos no JMeter (`Summary Report`):**
+  * **Total de Amostras (`# Samples`):** `1.500`
+  * **Taxa de Erro (`Error %`):** `0.00%` (todas as requisições foram atendidas com sucesso)
+  * **Tempo Médio de Resposta (`Average`):** `1 ms` (mínimo `0 ms` / máximo `66 ms`)
+  * **Vazão (`Throughput`):** `315.0 requisições/segundo`
 
-That's it!
+* **Análise do Comportamento no Grafana sob Carga:**
+  Durante a execução do teste de carga, o dashboard do Grafana registrou claramente o impacto das 1.500 requisições simultâneas:
+  * **CPU:** Saltou da média em repouso (~`0.05%`) para um pico de **`1.5%`**, demonstrando alta eficiência do binário compilado em Go dentro do limite de `1.0 CPU`.
+  * **Memória RAM:** Manteve-se estável entre **`29 MiB` e `32 MiB`**, operando com ampla folga em relação ao limite máximo de `2 GB` configurado no `docker-compose.yml`.
+  * **Tráfego HTTP:** Apresentou um pico acentuado no gráfico de requisições por segundo (`~27 req/s` na média da janela de 1 minuto) sem degradação ou queda do serviço (**Status: Online**).
 
-Now you can go to [localhost:3333](http://localhost:3333) and get some pizza recommendations!
-
-
-
-**Testing something you can't observe is only half the fun!** 🔍✨ QuickPizza is instrumented using best practices to record logs, emit metrics, traces and allow profiling. Get ready to dive deep into observability! 🚀
-
-## Run and observe locally with Grafana OSS 🐳📊
-
-
-The [compose.grafana-local-stack.monolithic.yaml](./compose.grafana-local-stack.monolithic.yaml) file is set up to run and orchestrate the QuickPizza, Grafana, Tempo, Loki, Prometheus, Pyroscope, and Grafana Alloy containers.
-
-Grafana Alloy collects traces, metrics, logs and profiling data from the QuickPizza app, forwarding them to the Tempo, Prometheus and Loki. Finally, you can visualize and correlate data stored in these containers with the locally running Grafana instance.
-
-To start the local environment with the complete observability stack, use the following command:
-
-```bash
-docker compose -f compose.grafana-local-stack.monolithic.yaml up -d
-```
-
-This setup runs QuickPizza in monolithic mode, where all QuickPizza components run in a single instance.
-
-Like before, QuickPizza is available at [localhost:3333](http://localhost:3333). It's time to discover some fancy pizzas!
-
-Then, you can visit the Grafana instance running at [localhost:3000](http://localhost:3000) and use **Explore** or **Drilldown apps** to access QuickPizza data.
-
-![Use Profiles Drilldown](./docs/images/drilldown-profiles.png)
-
-## QuickPizza deployment modes: Monolithic vs Microservices
-
-QuickPizza can be deployed in two modes: monolithic or microservices.
-
-- **Monolithic mode**: All QuickPizza components run inside a single container.
-- **Microservices mode**: QuickPizza is split into independent services, each with a clear responsibility (for example, `catalog`, `recommendations`, or `public-api`). Each service runs in its own Docker container.
-
-The microservices architecture demonstrates service-oriented observability patterns, such as distributed tracing, metric labeling per service, and log correlation.
-
-```mermaid
-graph TB
-  subgraph "QuickPizza microservices"
-    
-   subgraph public-api-svc [public-api service]
-      API[/gateway component/]
-      FR[/frontend component/]
-    end
-
-    copy-svc[copy service]
-    rec-svc[recommendations service]
-    cfg-svc[config service]
-    ws-svc[ws service]
-
-    subgraph catalog-svc [catalog service]
-      CA[/catalog component/]
-      US[/users component/]
-      AD[/admin component/]
-    end
-    
-    DB[(db)]
-  end
-  GA[Alloy]
-  GC[Grafana Cloud<br/>Mimir, Loki, Tempo, Pyroscope]
-  
-  
-  User --> FR
-  API_Client --> API
-  FR --> API
-  API --> copy-svc
-  API --> rec-svc
-  API --> cfg-svc
-  API --> ws-svc
-  API --> CA
-  API --> US
-  API --> AD
-
-  copy-svc --> DB
-  catalog-svc --> DB
-  
-  public-api-svc <--> GA
-  catalog-svc <--> GA
-  copy-svc <--> GA
-  rec-svc <--> GA
-  cfg-svc <--> GA
-  ws-svc <--> GA
-  GA --> GC
-```
-
-Label and attributes follow OpenTelemetry semantic conventions for service-oriented architectures:
-
-
-<details>
-  <summary>Microservices mode</summary>
-  
-  Observability labels:
-  - `service_namespace=quickpizza`
-  - `service_name={catalog, config, public-api, ...}`
-  
-  OTEL resource attributes:
-  - `service.namespace=quickpizza`
-  - `service.name={catalog, config, public-api, ...}`
-</details>
-
-<details>
-  <summary>Monolithic mode</summary>
-  
-  Observability labels:
-  - `service_namespace=quickpizza`
-  - `service_name=quickpizza`
-  
-  OTEL resource attributes:
-  - `service.namespace=quickpizza`
-  - `service.name=quickpizza`
-  - `service.component={catalog, config, public-api, ...}`
-</details>
-
-You can deploy QuickPizza with different Compose files depending on the mode and observability backend:
-
-- [`compose.grafana-local-stack.monolithic.yaml`](./compose.grafana-local-stack.monolithic.yaml): Monolithic mode with a local Grafana observability stack.
-- [`compose.grafana-local-stack.microservices.yaml`](./compose.grafana-local-stack.microservices.yaml): Microservice mode with a local Grafana observability stack. 
-- [`compose.grafana-cloud.monolithic.yaml`](./compose.grafana-cloud.monolithic.yaml): Monolithic mode with Grafana Cloud.
-- [`compose.grafana-cloud.microservices.yaml`](./compose.grafana-cloud.microservices.yaml): Microservice mode with Grafana Cloud.
-
-For microservice deployments, we recommend [monitoring QuickPizza with Application Observability](#monitor-quickpizza-with-grafana-cloud-application-and-frontend-observability), which allows you to easily visualize and correlate data across services.
-
-## Run locally and observe with Grafana Cloud ☁📊
-
-The [compose.grafana-cloud.microservices.yaml](./compose.grafana-cloud.microservices.yaml) file is set up to run QuickPizza in microservice mode with a Grafana Alloy instance.
-
-In this setup, Grafana Alloy collects observability data from the QuickPizza microservices and forwards it to [Grafana Cloud](https://grafana.com/products/cloud/).
-
-You will need the following settings:
-
-1. The name of the [Grafana Cloud Stack](https://grafana.com/docs/grafana-cloud/account-management/cloud-portal/#your-grafana-cloud-stack) where the telemetry data will be stored.
-2. An [Access Policy Token](https://grafana.com/docs/grafana-cloud/account-management/authentication-and-permissions/access-policies/) that includes the following scopes for the selected Grafana Cloud Stack: `stacks:read`, `metrics:write`, `logs:write`, `traces:write`, and `profiles:write`.
-
-Then, create an `.env` file with the following environment variables and the values of the previous settings:
-
-```bash
-# Your Grafana Cloud Stack Name (Slug)
-GRAFANA_CLOUD_STACK=
-# Your Grafana Cloud Access Policy Token
-GRAFANA_CLOUD_TOKEN=
-```
-
-Finally, execute the Docker Compose command using the `compose.grafana-cloud.microservices.yaml` file, just as in the local setup:
-
-```bash
-docker compose -f compose.grafana-cloud.microservices.yaml up -d
-```
-
-QuickPizza is available at [localhost:3333](http://localhost:3333). Click the `Pizza, Please!` button and discover some awesome pizzas!
-
-Now, you can log in to [Grafana Cloud](https://grafana.com/products/cloud/) and use **Explore** or **Drilldown apps** to access QuickPizza's telemetry data.
-
-![Use Metrics Drilldown](./docs/images/grafana-cloud-drilldown-metrics.png)
-
-![Use Profiles Drilldown](./docs/images/grafana-cloud-drilldown-profiles.png)
-
-
-### Enable Grafana Cloud Observability solutions
-
-The Docker Compose setup is fully instrumented out of the box, so you can jump right into Grafana Cloud Observability apps and start observing the inner workings of the QuickPizza service components.
-
-To enable [Application Observability](https://grafana.com/docs/grafana-cloud/monitor-applications/application-observability/) and [Database Observability](https://grafana.com/docs/grafana-cloud/monitor-applications/database-observability/) for QuickPizza:
-
-1. In your Grafana Cloud instance, navigate to **Observability > Application**.
-2. Click on **Enable metrics generation** to enable the usage of Application Observability. 
-3. Interact with the QuickPizza app to generate traffic. After a few minutes, the QuickPizza components will be automatically discovered and displayed in the UI.
-
-  ![Application Observability](./docs/images/grafana-cloud-application-observability.png)
-
-  ![Application Observability - Public API Service](./docs/images/grafana-cloud-application-observability-public-api-svc.png)
-
-4. Navigate to **Observability > Database** to understand the performance of the Postgres database:
-
-  ![Database Observability](./docs/images/grafana-cloud-database-observability.png)
-
-
-To enable [Grafana Cloud Frontend Observability](https://grafana.com/docs/grafana-cloud/monitor-applications/frontend-observability/):
-
-1. In Grafana Cloud, create a new Frontend Observability application and set the domain to `http://localhost:3333`.
-2. Copy the application's Faro web URL. Faro request compression requires Web SDK v2.8.0 or newer; this repository pins v2.12.1. Grafana Cloud supports gzip. A self-hosted Grafana Alloy `faro.receiver` requires Alloy v1.17.0 or newer. Custom receivers and proxies must accept gzip request bodies and the `Content-Encoding` header in CORS preflight requests.
-3. In your `.env` file, add the following environment variables to configure your Faro URL and application name:
-
-    ```bash
-    # FRONTEND OBSERVABILITY URL
-    QUICKPIZZA_CONF_FARO_URL=
-
-    # FRONTEND OBSERVABILITY APPLICATION NAME
-    QUICKPIZZA_CONF_FARO_APP_NAME=
-
-    # ENABLE FARO SESSION REPLAY INSTRUMENTATION (default: false)
-    QUICKPIZZA_CONF_FARO_INSTRUMENTATION_ENABLE_REPLAY=true
-    ```
-
-4. Restart the `compose.grafana-cloud.microservices.yaml` environment:
-
-    ```bash
-    docker compose -f compose.grafana-cloud.microservices.yaml down
-    docker compose -f compose.grafana-cloud.microservices.yaml up -d
-    ```
-
-![Frontend Observability](./docs/images/grafana-cloud-frontend-observability-quickpizza.png)
